@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Desk Clock</title>
+<style>
+  :root {
+    --bg: #05070a; --panel: #0c1117; --line: #1d2732;
+    --text: #f2f7fb; --muted: #93a4b5;
+    --cyan: #35e0ff; --green: #3dffa0; --amber: #ffc24a; --red: #ff5470;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  body {
+    min-height: 100vh; min-height: 100dvh;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: clamp(16px, 4vh, 40px);
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    background: radial-gradient(ellipse at 50% 30%, #0b1620, var(--bg) 65%);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { width: 100%; max-width: 1100px; display: flex; flex-direction: column; align-items: center; gap: clamp(20px, 5vh, 48px); }
+
+  .clock { text-align: center; width: 100%; }
+  .day { color: var(--cyan); font-size: clamp(1rem, 3.5vmin, 2rem); letter-spacing: .35em; text-transform: uppercase; }
+  .time {
+    display: flex; justify-content: center; align-items: baseline; white-space: nowrap;
+    font-family: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+    font-size: clamp(2.8rem, min(16.5vw, 28vh), 11rem);
+    font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.15;
+    text-shadow: 0 0 24px rgba(53, 224, 255, .35);
+  }
+  .seconds { color: var(--cyan); }
+  .ampm { font-size: .28em; margin-left: .5em; color: var(--muted); }
+  .date { color: var(--muted); font-size: clamp(1rem, 3.5vmin, 1.8rem); }
+
+  .battery {
+    width: 100%; max-width: 620px; padding: clamp(16px, 3vmin, 26px);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
+    --level-color: var(--green);
+  }
+  .battery.medium { --level-color: var(--amber); }
+  .battery.low { --level-color: var(--red); }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .label { color: var(--muted); font-size: .8rem; letter-spacing: .2em; text-transform: uppercase; }
+  .percent { font-size: 2.4rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--level-color); }
+  .shell { display: flex; align-items: center; margin: 12px 0 14px; }
+  .bar { flex: 1; height: 34px; padding: 4px; border: 2px solid var(--muted); border-radius: 9px; }
+  .fill {
+    height: 100%; width: 0; border-radius: 4px; background: var(--level-color);
+    box-shadow: 0 0 14px var(--level-color); transition: width .6s ease;
+  }
+  .charging .fill { animation: pulse 1.8s ease-in-out infinite; }
+  .cap { width: 6px; height: 14px; background: var(--muted); border-radius: 0 3px 3px 0; }
+  .detail { color: var(--muted); }
+  .fallback { color: var(--muted); line-height: 1.55; margin-top: 10px; }
+  @keyframes pulse { 50% { opacity: .55; } }
+
+  .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; transition: opacity .4s; }
+  button {
+    font: inherit; color: var(--text); background: transparent; cursor: pointer;
+    padding: 12px 20px; min-height: 46px; border: 1px solid var(--line); border-radius: 999px;
+  }
+  button:hover { border-color: var(--cyan); box-shadow: 0 0 14px rgba(53, 224, 255, .3); }
+  button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+  .note { color: var(--muted); font-size: .85rem; text-align: center; }
+
+  /* In full screen, controls fade out until you move or tap */
+  body.idle { cursor: none; }
+  body.idle .controls { opacity: 0; pointer-events: none; }
+
+  @media (max-height: 480px) {
+    body, main { gap: 10px; }
+    .battery { padding: 10px 16px; }
+    .percent { font-size: 1.6rem; }
+    .bar { height: 22px; }
+    .shell { margin: 6px 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .charging .fill { animation: none; }
+    .fill { transition: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <section class="clock" aria-label="Clock">
+    <div class="day" id="day"></div>
+    <div class="time" role="timer">
+      <span id="hm">--:--</span><span class="seconds" id="sec">:--</span><span class="ampm" id="ampm"></span>
+    </div>
+    <div class="date" id="date"></div>
+  </section>
+
+  <section class="battery" id="battery" aria-label="Battery monitor">
+    <div class="row">
+      <span class="label">Battery</span>
+      <span class="percent" id="percent">--%</span>
+    </div>
+    <div id="batteryData">
+      <div class="shell">
+        <div class="bar" id="meter" role="meter" aria-label="Battery level" aria-valuemin="0" aria-valuemax="100">
+          <div class="fill" id="fill"></div>
+        </div>
+        <div class="cap"></div>
+      </div>
+      <div class="row">
+        <strong id="status" aria-live="polite">Reading battery…</strong>
+        <span class="detail" id="remaining"></span>
+      </div>
+    </div>
+    <p class="fallback" id="fallback" hidden></p>
+  </section>
+</main>
+
+<div class="controls">
+  <button type="button" id="formatBtn">Switch to 24-hour</button>
+  <button type="button" id="fullBtn">Enter full screen</button>
+</div>
+<p class="note" id="note" aria-live="polite" hidden></p>
+
+<style>#fullBtn{display:none}</style>
+<script>
+/* In the Android app, read the battery from the phone itself */
+if (window.AndroidBattery) {
+  const battery = new EventTarget();
+  const read = () => {
+    const d = JSON.parse(AndroidBattery.read());
+    Object.assign(battery, {
+      level: d.level, charging: d.charging,
+      chargingTime: d.chargingTime < 0 ? Infinity : d.chargingTime,
+      dischargingTime: Infinity
+    });
+    battery.dispatchEvent(new Event("levelchange"));
+  };
+  read();
+  setInterval(read, 5000);
+  Object.defineProperty(navigator, "getBattery", { configurable: true, value: () => Promise.resolve(battery) });
+}
+</script>
+<script>
+(() => {
+  "use strict";
+  const $ = id => document.getElementById(id);
+  const pad = n => String(n).padStart(2, "0");
+
+  /* ---------- Clock ---------- */
+  let use24 = false;
+  try { use24 = localStorage.getItem("clock24") === "1"; } catch (e) {}
+
+  const dayFmt = new Intl.DateTimeFormat("en-US", { weekday: "long" });
+  const dateFmt = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" });
+
+  function renderClock() {
+    const now = new Date();
+    const h = now.getHours();
+    $("hm").textContent = (use24 ? pad(h) : h % 12 || 12) + ":" + pad(now.getMinutes());
+    $("sec").textContent = ":" + pad(now.getSeconds());
+    $("ampm").textContent = use24 ? "" : (h < 12 ? "AM" : "PM");
+    $("ampm").hidden = use24;
+    $("day").textContent = dayFmt.format(now);
+    $("date").textContent = dateFmt.format(now);
+    $("formatBtn").textContent = use24 ? "Switch to 12-hour" : "Switch to 24-hour";
+  }
+
+  // Re-aim at the start of each second so the display doesn't drift
+  function tick() {
+    renderClock();
+    setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+  }
+
+  $("formatBtn").addEventListener("click", () => {
+    use24 = !use24;
+    try { localStorage.setItem("clock24", use24 ? "1" : "0"); } catch (e) {}
+    renderClock();
+  });
+  tick();
+
+  /* ---------- Battery ---------- */
+  function duration(seconds) {
+    const mins = Math.max(1, Math.round(seconds / 60));
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return h ? `${h} h ${m} min` : `${m} min`;
+  }
+
+  function renderBattery(b) {
+    const pct = Math.round(b.level * 100);
+    const box = $("battery");
+    $("percent").textContent = pct + "%";
+    $("fill").style.width = pct + "%";
+    $("meter").setAttribute("aria-valuenow", pct);
+    box.classList.toggle("low", pct <= 20);
+    box.classList.toggle("medium", pct > 20 && pct <= 50);
+    box.classList.toggle("charging", b.charging && pct < 100);
+
+    let status, remaining;
+    if (b.charging) {
+      status = pct >= 100 ? "● Plugged in, full" : "⚡ Charging";
+      remaining = pct >= 100 ? "" :
+        Number.isFinite(b.chargingTime) && b.chargingTime > 0
+          ? duration(b.chargingTime) + " until full" : "Time to full not available";
+    } else {
+      status = "▼ Discharging";
+      remaining = Number.isFinite(b.dischargingTime)
+        ? duration(b.dischargingTime) + " remaining" : "Time remaining not available";
+    }
+    if ($("status").textContent !== status) $("status").textContent = status;
+    $("remaining").textContent = remaining;
+  }
+
+  function batteryFallback(message) {
+    $("percent").textContent = "N/A";
+    $("batteryData").hidden = true;
+    $("fallback").textContent = message;
+    $("fallback").hidden = false;
+  }
+
+  async function initBattery() {
+    if (!("getBattery" in navigator)) {
+      batteryFallback(window.isSecureContext
+        ? "This browser doesn't share battery information. Try Chrome or Edge. The clock still works normally."
+        : "Battery information needs a secure page. Open this over HTTPS or from localhost. The clock still works normally.");
+      return;
+    }
+    try {
+      const battery = await navigator.getBattery();
+      const update = () => renderBattery(battery);
+      ["levelchange", "chargingchange", "chargingtimechange", "dischargingtimechange"]
+        .forEach(type => battery.addEventListener(type, update));
+      update();
+    } catch (e) {
+      batteryFallback("The browser blocked access to battery information. The clock still works normally.");
+    }
+  }
+  initBattery();
+
+  /* ---------- Full screen, wake lock, auto-hide ---------- */
+  const root = document.documentElement;
+  const request = root.requestFullscreen || root.webkitRequestFullscreen;
+  const exit = document.exitFullscreen || document.webkitExitFullscreen;
+  const isFull = () => Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  let wakeLock = null, idleTimer;
+
+  function say(message) {
+    $("note").textContent = message;
+    $("note").hidden = !message;
+  }
+
+  async function keepAwake() {
+    if (!isFull() || document.visibilityState !== "visible" || (wakeLock && !wakeLock.released)) return;
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+      if (!isFull()) wakeLock.release();
+    } catch (e) {
+      say("Your screen may still sleep. Check your device's display settings.");
+    }
+  }
+
+  function wake() {
+    clearTimeout(idleTimer);
+    document.body.classList.remove("idle");
+    if (isFull()) idleTimer = setTimeout(() => document.body.classList.add("idle"), 4000);
+  }
+
+  $("fullBtn").addEventListener("click", async () => {
+    if (!request) {
+      say("Full screen isn't supported here. On iPhone, use Share, then Add to Home Screen, with a hosted copy.");
+      return;
+    }
+    try {
+      await (isFull() ? exit.call(document) : request.call(root));
+    } catch (e) {
+      say("The browser blocked full screen.");
+    }
+  });
+
+  function onFullChange() {
+    $("fullBtn").textContent = isFull() ? "Exit full screen" : "Enter full screen";
+    say("");
+    if (isFull()) keepAwake();
+    else if (wakeLock) wakeLock.release().catch(() => {});
+    wake();
+  }
+  document.addEventListener("fullscreenchange", onFullChange);
+  document.addEventListener("webkitfullscreenchange", onFullChange);
+  document.addEventListener("visibilitychange", () => { renderClock(); keepAwake(); });
+  ["mousemove", "pointerdown", "keydown", "focusin"].forEach(t => document.addEventListener(t, wake));
+})();
+</script>
+</body>
+</html>
